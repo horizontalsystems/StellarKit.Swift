@@ -178,32 +178,55 @@ public extension Kit {
         return kit
     }
 
-    static func send(operations: [stellarsdk.Operation], memo: Memo = Memo.none, keyPair: KeyPair, testNet: Bool = false) async throws -> String {
-        let api = api(testNet: testNet)
-        return try await api.sendTransaction(keyPair: keyPair, operations: operations, memo: memo)
-    }
-    
-    static func send(transaction: Transaction, keyPair: KeyPair, testNet: Bool = false) async throws -> String {
-        let api = api(testNet: testNet)
-        return try await api.send(keyPair: keyPair, transaction: transaction)
-    }
-    
-    static func send(transactionEnvelope: String, keyPair: KeyPair, testNet: Bool = false) async throws -> String {
-        let transaction = try Transaction.init(envelopeXdr: transactionEnvelope)
-        return try await send(transaction: transaction, keyPair: keyPair, testNet: testNet)
-    }
-    
-    static func sign(transactionEnvelope: String, keyPair: KeyPair, testNet: Bool = false) throws -> String {
-        let transaction = try Transaction.init(envelopeXdr: transactionEnvelope)
-
-        let network = testNet ? Network.testnet : Network.public
-        try transaction.sign(keyPair: keyPair, network: network)
-        
-        guard let encoded = try transaction.transactionXDR.toEnvelopeXDR().xdrEncoded else {
-            throw SignError.cantEncodeBase64
+    static func accountId(publicKey: Data) throws -> String {
+        guard let publicKey = try? PublicKey([UInt8](publicKey)) else {
+            throw SignError.invalidPublicKey
         }
-        
-        return encoded
+
+        return publicKey.accountId
+    }
+
+    static func send(operations: [stellarsdk.Operation], memo: Memo = Memo.none, signer: any ISigner, testNet: Bool = false) async throws -> String {
+        let api = api(testNet: testNet)
+        return try await api.sendTransaction(signer: signer, operations: operations, memo: memo)
+    }
+
+    static func send(transaction: Transaction, signer: any ISigner, testNet: Bool = false) async throws -> String {
+        let api = api(testNet: testNet)
+        return try await api.send(signer: signer, transaction: transaction)
+    }
+
+    static func send(transactionEnvelope: String, signer: any ISigner, testNet: Bool = false) async throws -> String {
+        let transaction = try Transaction(envelopeXdr: transactionEnvelope)
+        return try await send(transaction: transaction, signer: signer, testNet: testNet)
+    }
+
+    static func sign(transactionEnvelope: String, signer: any ISigner, testNet: Bool = false) async throws -> String {
+        let transaction = try Transaction(envelopeXdr: transactionEnvelope)
+        try await TransactionSigner.sign(transaction: transaction, signer: signer, network: TransactionSigner.network(testNet: testNet))
+        return try TransactionSigner.encodedEnvelope(transaction: transaction)
+    }
+
+    @available(*, deprecated, message: "Use send(operations:memo:signer:testNet:) with an ISigner, so that the secret seed is not handed to the kit")
+    static func send(operations: [stellarsdk.Operation], memo: Memo = Memo.none, keyPair: KeyPair, testNet: Bool = false) async throws -> String {
+        try await send(operations: operations, memo: memo, signer: KeyPairSigner(keyPair: keyPair), testNet: testNet)
+    }
+
+    @available(*, deprecated, message: "Use send(transaction:signer:testNet:) with an ISigner, so that the secret seed is not handed to the kit")
+    static func send(transaction: Transaction, keyPair: KeyPair, testNet: Bool = false) async throws -> String {
+        try await send(transaction: transaction, signer: KeyPairSigner(keyPair: keyPair), testNet: testNet)
+    }
+
+    @available(*, deprecated, message: "Use send(transactionEnvelope:signer:testNet:) with an ISigner, so that the secret seed is not handed to the kit")
+    static func send(transactionEnvelope: String, keyPair: KeyPair, testNet: Bool = false) async throws -> String {
+        try await send(transactionEnvelope: transactionEnvelope, signer: KeyPairSigner(keyPair: keyPair), testNet: testNet)
+    }
+
+    @available(*, deprecated, message: "Use sign(transactionEnvelope:signer:testNet:) with an ISigner, so that the secret seed is not handed to the kit")
+    static func sign(transactionEnvelope: String, keyPair: KeyPair, testNet: Bool = false) throws -> String {
+        let transaction = try Transaction(envelopeXdr: transactionEnvelope)
+        try TransactionSigner.sign(transaction: transaction, keyPair: keyPair, network: TransactionSigner.network(testNet: testNet))
+        return try TransactionSigner.encodedEnvelope(transaction: transaction)
     }
 
     func transaction(transactionEnvelope: String) throws -> Transaction {
@@ -256,5 +279,8 @@ public extension Kit {
     
     enum SignError: Error {
         case cantEncodeBase64
+        case invalidPublicKey
+        case invalidSignatureLength
+        case invalidSignature
     }
 }

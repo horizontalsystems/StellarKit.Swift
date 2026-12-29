@@ -109,7 +109,31 @@ stellarKit.stopListener()
 
 ### 4. Send Transaction
 
-In order to send transactions you need a valid [KeyPair](https://github.com/Soneso/stellar-ios-mac-sdk?tab=readme-ov-file#1-create-a-stellar-key-pair) 
+The kit never needs the secret seed or the private key of the account. Transactions are signed through an `ISigner`, which you implement on top of your key storage (keychain, hardware key, etc.):
+
+```swift
+public protocol ISigner: Sendable {
+    var publicKey: Data { get }
+    func sign(hash: Data) async throws -> Data
+}
+```
+
+* `publicKey` is the raw 32-byte ed25519 public key of the account. `Kit.accountId(publicKey:)` converts it to the `G...` account id.
+* `sign(hash:)` receives the 32-byte transaction hash (SHA-256 of the network id prefixed signature payload) and returns the raw 64-byte ed25519 signature over these bytes.
+
+The kit builds the transaction, computes the hash, and verifies the returned signature against `publicKey` before anything is returned or broadcast. A signature made by another key, over other bytes or of a wrong length is refused with `Kit.SignError` (`invalidSignature`, `invalidSignatureLength`, `invalidPublicKey`). An error thrown by the signer (e.g. `CancellationError`) is rethrown unchanged. If the task is cancelled while the signer is working, `CancellationError` is thrown and nothing is broadcast.
+
+```swift
+struct MySigner: ISigner {
+    let publicKey: Data
+
+    func sign(hash: Data) async throws -> Data {
+        // read the key from a secure storage, sign and return 64 bytes
+    }
+}
+```
+
+The methods taking a `KeyPair` still work, but are deprecated.
 
 #### 4.1. Prepare Asset
 
@@ -145,14 +169,22 @@ let changeTrustOperation = try stellarKit.changeTrustOperation(
 #### 4.3. Send Transaction
 
 ```swift
-let memo = "memo_here"
-
 let txId = try await StellarKit.Kit.send(
     operations: [paymentOperation],
-    memo: memo,
-    keyPair: keyPair,
+    memo: Memo.text("memo_here"),
+    signer: signer,
     testNet: false
 )
+```
+
+#### 4.4. Sign or Send an Existing Transaction Envelope
+
+For transactions built elsewhere (swaps, WalletConnect), pass the base64 XDR envelope:
+
+```swift
+let signedEnvelope = try await StellarKit.Kit.sign(transactionEnvelope: xdr, signer: signer)
+
+let txId = try await StellarKit.Kit.send(transactionEnvelope: xdr, signer: signer)
 ```
 
 ## Example Project
