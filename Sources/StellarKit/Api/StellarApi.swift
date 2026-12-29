@@ -113,8 +113,9 @@ extension StellarApi: IApi {
         }
     }
 
-    func sendTransaction(keyPair: KeyPair, operations: [stellarsdk.Operation], memo: Memo?) async throws -> String {
-        let accountResponse = await sdk.accounts.getAccountDetails(accountId: keyPair.accountId)
+    func sendTransaction(signer: any ISigner, operations: [stellarsdk.Operation], memo: Memo?) async throws -> String {
+        let accountId = try TransactionSigner.accountId(signer: signer)
+        let accountResponse = await sdk.accounts.getAccountDetails(accountId: accountId)
 
         switch accountResponse {
         case let .success(accountResponse):
@@ -124,15 +125,15 @@ extension StellarApi: IApi {
                 memo: memo
             )
 
-            return try await send(keyPair: keyPair, transaction: transaction)
+            return try await send(signer: signer, transaction: transaction)
         case let .failure(error):
             StellarSDKLog.printHorizonRequestErrorMessage(tag: "send transaction", horizonRequestError: error)
             throw error
         }
     }
 
-    func send(keyPair: KeyPair, transaction: Transaction) async throws -> String {
-        try transaction.sign(keyPair: keyPair, network: testNet ? Network.testnet : Network.public)
+    func send(signer: any ISigner, transaction: Transaction) async throws -> String {
+        try await TransactionSigner.sign(transaction: transaction, signer: signer, network: TransactionSigner.network(testNet: testNet))
 
         let response = await sdk.transactions.submitTransaction(transaction: transaction)
 

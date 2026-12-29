@@ -28,5 +28,12 @@ let package = Package(
                 .product(name: "HsExtensions", package: "HsExtensions.Swift"),
             ]
         ),
+        .testTarget(
+            name: "StellarKitTests",
+            dependencies: [
+                "StellarKit",
+                .product(name: "stellarsdk", package: "stellar-ios-mac-sdk"),
+            ]
+        ),
     ]
 )
